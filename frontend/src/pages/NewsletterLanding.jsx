@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useLanguage } from "../lib/LanguageContext";
 import { t } from "../lib/translations";
+import { newsletterApi } from "../api/api";
 
 export default function NewsletterLanding() {
   const { language } = useLanguage();
@@ -18,20 +19,13 @@ export default function NewsletterLanding() {
     setStatus({ type: "", message: "" });
 
     try {
-      const res = await fetch("/api/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setStatus({ type: "success", message: T.successMessage || "You're in! Check your inbox." });
-        setEmail("");
-      } else {
-        setStatus({ type: "error", message: data.message || T.errorMessage });
-      }
-    } catch {
-      setStatus({ type: "error", message: T.errorMessage });
+      // Goes to the backend (VITE_API_URL), like the homepage signup strip
+      const data = await newsletterApi.subscribe({ email: email.trim(), source: "newsletter-page" });
+      const already = /already subscribed/i.test(data?.message || "");
+      setStatus({ type: "success", message: already ? data.message : T.successMessage || "You're in! Check your inbox." });
+      setEmail("");
+    } catch (err) {
+      setStatus({ type: "error", message: err?.message || T.errorMessage });
     } finally {
       setIsSubmitting(false);
     }

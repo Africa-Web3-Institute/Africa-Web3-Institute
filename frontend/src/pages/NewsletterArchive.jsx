@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Mail, Calendar, ArrowRight, Inbox, AlertCircle } from "lucide-react";
 import { useLanguage } from "../lib/LanguageContext";
 import { t } from "../lib/translations";
+import { newsletterApi } from "../api/api";
 
 export default function NewsletterArchive() {
   const { language } = useLanguage();
@@ -12,13 +13,11 @@ export default function NewsletterArchive() {
   const [status, setStatus] = useState("loading"); // "loading" | "success" | "error"
 
   useEffect(() => {
-    fetch("/api/newsletters")
-      .then((res) => {
-        if (!res.ok) throw new Error("Request failed");
-        return res.json();
-      })
+    // Past editions from the backend (VITE_API_URL)
+    newsletterApi
+      .getNewsletters()
       .then((data) => {
-        setNewsletters(data);
+        setNewsletters(Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : []);
         setStatus("success");
       })
       .catch(() => setStatus("error"));
