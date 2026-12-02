@@ -1,24 +1,25 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Copy, Download, Eye, Link2, MousePointerClick, Plus, RefreshCw, Send, Users } from "lucide-react";
+import { CheckCircle2, Copy, Download, Eye, FlaskConical, Link2, MailWarning, MousePointerClick, Plus, RefreshCw, Send, Users } from "lucide-react";
 import { API_BASE_URL, newsletterApi } from "../../api/api";
 import {
   Badge, Button, Card, DataState, EmptyState, Field, IconButton, Input, Modal, Notice, PageHeader, SearchInput, Select,
-  StatCard, Table, Tabs, Textarea, fmtDate, fmtNumber, rowsOf, useApiData,
+  StatCard, Table, Tabs, Textarea, fmtDate, fmtNumber, rowsOf, useApiData, useCurrentUser,
 } from "../ui";
+import SubscriberList from "../components/SubscriberList";
 
 const SEGMENTS = ["general", "policy_makers", "investors", "developers", "researchers"];
 const segmentLabel = (s) => (s || "general").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function Newsletter() {
-  const [tab, setTab] = useState("overview");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") || "overview";
+  const setTab = (t) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
   return (
     <div>
-      <PageHeader title="Newsletter" description="Subscribers, published editions and campaign performance." />
-      <Notice tone="warn">
-        The backend doesn't send emails yet. Publishing an edition adds it to the public archive, and logging a campaign
-        records it for reporting, but no email is delivered to subscribers until an email service is connected.
-      </Notice>
+      <PageHeader title="Newsletter" description="Publish editions to the website and to subscribers' inboxes, and see who's on the list." />
+      <EmailStatus />
       <Tabs
         value={tab}
         onChange={setTab}
@@ -34,6 +35,41 @@ export default function Newsletter() {
       {tab === "editions" && <Editions />}
       {tab === "campaigns" && <Campaigns />}
     </div>
+  );
+}
+
+/* ── Email set-up status ────────────────────────────────────────────────── */
+
+function EmailStatus() {
+  const { data, reload } = useApiData(() => newsletterApi.emailStatus());
+  const [checking, setChecking] = useState(false);
+  if (!data) return null;
+  const subs = data.subscribers || {};
+  const check = async () => {
+    setChecking(true);
+    try {
+      const res = await newsletterApi.emailStatus(true);
+      if (res.verify?.ok) toast.success("Connected: the mail server accepted the sign-in");
+      else toast.error(res.verify?.error || "Couldn't connect to the mail server");
+      reload();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+  return data.configured ? (
+    <div className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-3 flex flex-wrap items-center gap-3 text-sm">
+      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+      <span className="text-gray-200">Email is connected. Editions are sent from <b className="text-white">{data.from}</b> to {fmtNumber(subs.active)} active subscriber{subs.active === 1 ? "" : "s"}.</span>
+      <Button className="ml-auto" loading={checking} onClick={check}>Test connection</Button>
+    </div>
+  ) : (
+    <Notice tone="warn">
+      <MailWarning className="w-4 h-4 inline -mt-0.5 mr-1" />
+      <b>Email isn't connected yet.</b> Publishing still adds editions to the website archive, but nothing is emailed until the SMTP settings for
+      {" "}<b>{data.replyTo}</b> are added in Railway (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS). {fmtNumber(subs.active)} active subscriber{subs.active === 1 ? " is" : "s are"} waiting.
+    </Notice>
   );
 }
 
@@ -83,60 +119,17 @@ function Overview() {
 /* ── Subscribers ────────────────────────────────────────────────────────── */
 
 function Subscribers() {
-  const { data, loading, error, reload } = useApiData(() => newsletterApi.getSubscribers());
-  const [query, setQuery] = useState("");
-  const [segment, setSegment] = useState("all");
   const [adding, setAdding] = useState(false);
-
-  const all = rowsOf(data);
-  const rows = all.filter((s) => {
-    const q = query.trim().toLowerCase();
-    return (segment === "all" || (s.segment || "general") === segment) && (!q || `${s.email} ${s.name}`.toLowerCase().includes(q));
-  });
-
-  const exportCsv = () => {
-    const header = "email,name,segment,status,subscribedAt\n";
-    const body = rows
-      .map((s) => [s.email, s.name, s.segment || s.source || "", s.status, s.subscribedAt].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const url = URL.createObjectURL(new Blob([header + body], { type: "text/csv" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: "awi-subscribers.csv" });
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
+  const [reloadKey, setReloadKey] = useState(0);
   return (
     <>
-      <Card
-        padded={false}
-        title={`Subscribers${data ? ` (${rows.length})` : ""}`}
-        actions={
-          <div className="flex gap-2">
-            <Button icon={Download} onClick={exportCsv} disabled={!rows.length}>Export CSV</Button>
-            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add subscriber</Button>
-          </div>
-        }
-      >
-        <div className="flex flex-col sm:flex-row gap-3 p-4 border-b border-gray-700">
-          <SearchInput value={query} onChange={setQuery} placeholder="Search email or name…" className="flex-1" />
-          <div className="sm:w-56">
-            <Select value={segment} onChange={(e) => setSegment(e.target.value)} options={[{ value: "all", label: "All audiences" }, ...SEGMENTS.map((s) => ({ value: s, label: segmentLabel(s) }))]} />
-          </div>
-        </div>
-        <DataState loading={loading} error={error} onRetry={reload} data={data} isEmpty={rows.length === 0} empty={<EmptyState title="No subscribers found" />}>
-          <Table
-            rows={rows}
-            columns={[
-              { key: "email", label: "Email", render: (s) => <span className="text-white">{s.email}</span> },
-              { key: "name", label: "Name", render: (s) => s.name || "—" },
-              { key: "segment", label: "Audience", render: (s) => <Badge tone="blue">{segmentLabel(s.segment || s.source)}</Badge> },
-              { key: "status", label: "Status", render: (s) => <Badge tone={s.status === "active" ? "green" : "gray"}>{s.status}</Badge> },
-              { key: "subscribedAt", label: "Subscribed", render: (s) => fmtDate(s.subscribedAt) },
-            ]}
-          />
-        </DataState>
+      <Card padded={false} title="Mailing list" actions={<span className="text-xs text-gray-400">Published editions are emailed to every <b>Active</b> address.</span>}>
+        <SubscriberList reloadKey={reloadKey} actions={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add subscriber</Button>} />
       </Card>
-      <AddSubscriber open={adding} onClose={() => setAdding(false)} onSaved={reload} />
+      <p className="mt-3 text-xs text-gray-500">
+        "Sample · not emailed" addresses came with the site's demo data. They're never emailed; if one of them signs up for real, it becomes Active.
+      </p>
+      <AddSubscriber open={adding} onClose={() => setAdding(false)} onSaved={() => setReloadKey((k) => k + 1)} />
     </>
   );
 }
@@ -206,6 +199,7 @@ function Editions() {
               { key: "description", label: "Summary", render: (n) => <span className="line-clamp-2 text-gray-400">{n.description || "—"}</span> },
               { key: "date", label: "Date", render: (n) => fmtDate(n.date) },
               { key: "readTime", label: "Read time" },
+              { key: "email", label: "Emailed", render: (n) => <EmailBadge n={n} /> },
             ]}
           />
         </DataState>
@@ -225,7 +219,30 @@ function Editions() {
   );
 }
 
+const EMAIL_STATE = {
+  sending: { label: "Sending…", tone: "blue" },
+  sent: { label: "Sent", tone: "green" },
+  partial: { label: "Partly sent", tone: "yellow" },
+  failed: { label: "Failed", tone: "red" },
+  not_configured: { label: "Not emailed (email not set up)", tone: "gray" },
+  no_subscribers: { label: "No subscribers", tone: "gray" },
+  skipped: { label: "Website only", tone: "gray" },
+};
+function EmailBadge({ n }) {
+  if (!n.emailStatus) return <span className="text-gray-500 text-xs">—</span>;
+  const st = EMAIL_STATE[n.emailStatus] || { label: n.emailStatus, tone: "gray" };
+  const counts = ["sending", "sent", "partial", "failed"].includes(n.emailStatus) ? ` · ${fmtNumber(n.emailSent || 0)}/${fmtNumber(n.emailRecipients || 0)}` : "";
+  return <Badge tone={st.tone}>{st.label}{counts}</Badge>;
+}
+
 function Compose({ open, onClose, onSaved, nextEdition }) {
+  const { user } = useCurrentUser();
+  const status = useApiData(() => (open ? newsletterApi.emailStatus() : Promise.resolve(null)), [open]);
+  const configured = !!status.data?.configured;
+  const active = status.data?.subscribers?.active || 0;
+  const [sendEmail, setSendEmail] = useState(true);
+  const [testing, setTesting] = useState(false);
+  const [testTo, setTestTo] = useState("");
   const blank = { title: "", edition: "", date: new Date().toISOString().slice(0, 10), description: "", content: "", readTime: "4 min read", url: "" };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
@@ -234,8 +251,8 @@ function Compose({ open, onClose, onSaved, nextEdition }) {
     if (!form.title.trim()) return toast.error("A title is required");
     setBusy(true);
     try {
-      await newsletterApi.sendNewsletter({ ...form, edition: form.edition || nextEdition });
-      toast.success("Edition published to the archive");
+      const res = await newsletterApi.sendNewsletter({ ...form, edition: form.edition || nextEdition, sendEmail: configured && sendEmail });
+      toast.success(res?.message || "Edition published");
       setForm(blank);
       onSaved();
       onClose();
@@ -245,8 +262,22 @@ function Compose({ open, onClose, onSaved, nextEdition }) {
       setBusy(false);
     }
   };
+  const sendTest = async () => {
+    if (!form.title.trim()) return toast.error("Add a title before sending a test");
+    setTesting(true);
+    try {
+      const res = await newsletterApi.sendTest({ ...form, edition: form.edition || nextEdition, to: testTo.trim() || undefined });
+      toast.success(res?.message || "Test sent");
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setTesting(false);
+    }
+  };
+  const emailing = configured && sendEmail && active > 0;
+  const publishLabel = emailing ? `Publish & email ${fmtNumber(active)} subscriber${active === 1 ? "" : "s"}` : "Publish to website";
   return (
-    <Modal open={open} wide title="Publish a newsletter edition" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Publish to archive</Button></>}>
+    <Modal open={open} wide title="Publish a newsletter edition" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" icon={Send} loading={busy} onClick={submit}>{publishLabel}</Button></>}>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Field label="Title" required className="sm:col-span-2"><Input value={form.title} onChange={set("title")} /></Field>
         <Field label="Edition #"><Input type="number" placeholder={String(nextEdition)} value={form.edition} onChange={set("edition")} /></Field>
@@ -254,8 +285,26 @@ function Compose({ open, onClose, onSaved, nextEdition }) {
         <Field label="Read time"><Input value={form.readTime} onChange={set("readTime")} /></Field>
         <Field label="Link (optional)"><Input type="url" placeholder="https://…" value={form.url} onChange={set("url")} /></Field>
       </div>
-      <Field label="Summary" hint="Shown in the newsletter archive list."><Textarea value={form.description} onChange={set("description")} /></Field>
-      <Field label="Content"><Textarea value={form.content} onChange={set("content")} style={{ minHeight: 200 }} /></Field>
+      <Field label="Summary" hint="Shown in the archive list and at the top of the email."><Textarea value={form.description} onChange={set("description")} /></Field>
+      <Field label="Content" hint='Leave a blank line between paragraphs. Start a line with "## " for a heading or "- " for a bullet.'><Textarea value={form.content} onChange={set("content")} style={{ minHeight: 200 }} /></Field>
+      <div className="rounded-xl border border-gray-700 bg-gray-900/40 p-4 space-y-3">
+        <p className="text-sm font-semibold text-white">Where it goes</p>
+        <p className="text-xs text-gray-400">✓ The website's newsletter archive (and the homepage), as soon as you publish.</p>
+        {configured ? (
+          <>
+            <label className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+              <input type="checkbox" className="accent-yellow-500" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />
+              Email it to {fmtNumber(active)} active subscriber{active === 1 ? "" : "s"}, from {status.data?.from}
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder={`Send a test to ${status.data?.replyTo || user?.email || ""}`} />
+              <Button icon={FlaskConical} loading={testing} onClick={sendTest}>Send test</Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-yellow-300">Email isn't connected yet, so this edition won't be emailed. Add the SMTP settings in Railway to start sending.</p>
+        )}
+      </div>
     </Modal>
   );
 }

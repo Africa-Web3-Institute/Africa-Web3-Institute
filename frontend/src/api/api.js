@@ -179,6 +179,10 @@ export const newsletterApi = {
   getCampaigns: () => request("/campaigns"),
   createCampaign: (data) => request("/campaigns", { method: "POST", body: JSON.stringify(data) }),
   getAnalytics: () => request("/analytics"),
+  // The mailing list editions are emailed to, email set-up status, and test sends
+  getList: () => request("/admin/newsletter/list"),
+  emailStatus: (verify) => request(`/admin/newsletter/email-status${verify ? "?verify=1" : ""}`),
+  sendTest: (data) => request("/admin/newsletters/test", { method: "POST", body: JSON.stringify(data) }),
 };
 
 // Build "?a=1&b=2" from an object, skipping empty values

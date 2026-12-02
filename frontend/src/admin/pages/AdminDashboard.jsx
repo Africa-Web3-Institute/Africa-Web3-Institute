@@ -15,6 +15,7 @@ import {
   activityApi, analyticsApi, articlesApi, authApi, awpiiApi, blogsApi, contactApi, enforcementApi, publicationsApi, trackerApi, web3Api,
 } from "../../api/api";
 import { useCurrentUser } from "../ui";
+import SubscriberList from "../components/SubscriberList";
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 
@@ -404,6 +405,19 @@ export default function AdminDashboard() {
         </div>
       </section>
 
+      )}
+
+      {/* Superadmin: the newsletter mailing list */}
+      {isSuperadmin && (
+        <section>
+          <Panel
+            title="Newsletter subscribers"
+            icon={Mail}
+            action={<Link to="/admin/newsletter?tab=subscribers" className="text-xs font-medium text-yellow-400 hover:text-yellow-300 inline-flex items-center gap-1">Manage newsletter <ArrowRight className="w-3 h-3" /></Link>}
+          >
+            <SubscriberList compact />
+          </Panel>
+        </section>
       )}
 
       {/* 5. Content + intelligence */}

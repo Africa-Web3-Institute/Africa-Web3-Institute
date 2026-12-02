@@ -71,7 +71,10 @@ export const trackActivity = async (req, res, next) => {
     let action = method === 'POST' ? 'create' : method === 'DELETE' ? 'delete' : 'update';
     let summary = method === 'DELETE' ? deletedName : nameOf(body);
 
-    if (area === 'newsletters' && (id === 'send' || rest.includes('send'))) {
+    if (res.locals.activitySummary && area !== 'users') {
+      summary = res.locals.activitySummary;
+      if (res.locals.activityAction) action = res.locals.activityAction;
+    } else if (area === 'newsletters' && (id === 'send' || rest.includes('send'))) {
       action = 'send';
       summary = body.subject || body.title || null;
     } else if (area === 'awpii' || area === 'tracker') {

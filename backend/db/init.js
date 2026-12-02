@@ -3,7 +3,7 @@ import { dirname, join, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
-import { seedDatabaseData } from './seedData.js';
+import { seedDatabaseData, seedSubscribersData, seedNewsletterSubscribersData } from './seedData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -176,6 +176,18 @@ export const initDB = async () => {
       }
       dbInstance.run("INSERT INTO settings (key, value) VALUES ('siteSettingsGrantsReset', '1')");
       if (cleared) console.log(`🔒 Removed site-settings access from ${cleared} non-superadmin account(s); a superadmin can grant it again.`);
+    }
+    // The database shipped with the site holds demo subscribers: real-looking addresses at real
+    // organisations, plus addresses added while the site was being built (before 1 November 2026).
+    // Mark them "sample" so a newsletter is never emailed to them. They stay visible, and anyone who
+    // genuinely signs up with one of these addresses becomes active again.
+    if (!dbInstance.get("SELECT value FROM settings WHERE key = 'sampleSubscribersMarked'")) {
+      const emails = [...new Set([...seedSubscribersData, ...seedNewsletterSubscribersData].map((s) => s.email.toLowerCase()))];
+      const marks = emails.map(() => '?').join(',');
+      const demo = `(LOWER(email) IN (${marks}) OR subscribedAt < '2026-11-01')`;
+      dbInstance.run(`UPDATE newsletter_subscribers SET status = 'sample' WHERE ${demo} OR source = 'dev-test'`, emails);
+      dbInstance.run(`UPDATE subscribers SET status = 'sample' WHERE ${demo}`, emails);
+      dbInstance.run("INSERT INTO settings (key, value) VALUES ('sampleSubscribersMarked', '1')");
     }
     // Older log entries were written before the actor's role was recorded: fill in their current role
     dbInstance.run("UPDATE activity_log SET userRole = (SELECT role FROM users WHERE users.id = activity_log.userId) WHERE userRole IS NULL AND userId IS NOT NULL");
@@ -465,7 +477,15 @@ const initializeTables = async () => {
     `ALTER TABLE users ADD COLUMN bio TEXT;`,
     `ALTER TABLE users ADD COLUMN mustChangePassword INTEGER DEFAULT 0;`,
     // The role of whoever made each logged change (superadmin, admin, editor, viewer, system)
-    `ALTER TABLE activity_log ADD COLUMN userRole TEXT;`
+    `ALTER TABLE activity_log ADD COLUMN userRole TEXT;`,
+    // Newsletter email delivery for each published edition
+    `ALTER TABLE newsletters ADD COLUMN emailStatus TEXT;`,
+    `ALTER TABLE newsletters ADD COLUMN emailRecipients INTEGER DEFAULT 0;`,
+    `ALTER TABLE newsletters ADD COLUMN emailSent INTEGER DEFAULT 0;`,
+    `ALTER TABLE newsletters ADD COLUMN emailFailed INTEGER DEFAULT 0;`,
+    `ALTER TABLE newsletters ADD COLUMN emailedAt DATETIME;`,
+    `ALTER TABLE newsletters ADD COLUMN campaignId INTEGER;`,
+    `ALTER TABLE newsletters ADD COLUMN publishedBy TEXT;`
   ];
   
   for (const alterQuery of addColumns) {

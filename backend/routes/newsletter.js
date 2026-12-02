@@ -10,7 +10,11 @@ import {
   createCampaign,
   trackOpen,
   trackClick,
-  getNewsletterAnalytics
+  getNewsletterAnalytics,
+  sendTestNewsletter,
+  getEmailStatus,
+  getNewsletterList,
+  unsubscribe
 } from '../controllers/newsletterController.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 
@@ -33,6 +37,13 @@ router.get('/track/click/:campaignId/:subscriberId', trackClick);
 router.get('/subscribers', requireAuth, requirePermission('newsletter.view'), getSubscribers);
 router.get('/admin/subscribers', requireAuth, requirePermission('newsletter.view'), getSubscribers);
 router.post('/admin/newsletters/send', requireAuth, requirePermission('newsletter.send'), sendNewsletter);
+router.post('/admin/newsletters/test', requireAuth, requirePermission('newsletter.send'), sendTestNewsletter);
+router.get('/admin/newsletter/email-status', requireAuth, requirePermission('newsletter.view'), getEmailStatus);
+router.get('/admin/newsletter/list', requireAuth, requirePermission('newsletter.view'), getNewsletterList);
+
+// Unsubscribe link in every newsletter email, and one-click unsubscribe from mail apps
+router.get('/unsubscribe', unsubscribe);
+router.post('/unsubscribe', express.urlencoded({ extended: false }), unsubscribe);
 router.get('/campaigns', requireAuth, requirePermission('newsletter.view'), getCampaigns);
 router.post('/campaigns', requireAuth, requirePermission('newsletter.send'), createCampaign);
 router.get('/analytics', requireAuth, requirePermission('newsletter.view'), getNewsletterAnalytics);
