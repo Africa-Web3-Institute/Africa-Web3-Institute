@@ -4,7 +4,7 @@ export const getSettings = async (req, res) => {
   try {
     const rows = await dbAll('SELECT key, value FROM settings');
     const settings = {};
-    const INTERNAL = ['sampleDataSeeded', 'siteSettingsGrantsReset'];
+    const INTERNAL = ['sampleDataSeeded', 'siteSettingsGrantsReset', 'sampleSubscribersMarked'];
     rows.filter(r => !INTERNAL.includes(r.key)).forEach(r => settings[r.key] = r.value);
     res.status(200).json({ data: settings });
   } catch (err) {
